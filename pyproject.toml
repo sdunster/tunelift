@@ -1,0 +1,25 @@
+[project]
+name = "tunelift"
+version = "0.1.0"
+description = "Copy your own music off an iPhone and into the macOS Music app"
+requires-python = ">=3.11"
+dependencies = ["pymobiledevice3>=11.84", "mutagen>=1.47"]
+
+[project.scripts]
+tunelift = "tunelift.cli:main"
+
+[dependency-groups]
+dev = [
+    "pyinstaller>=6.11",
+    "pytest>=8",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tunelift"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
