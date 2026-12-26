@@ -29,7 +29,8 @@ cp "$(swift build -c release --arch arm64 --show-bin-path)/TuneLift" "$APP/Conte
 cp "$WORK/TuneLift.icns" "$APP/Contents/Resources/"
 cp -R "$WORK/helper/tunelift-helper" "$APP/Contents/Resources/helper"
 
-# pymobiledevice3 is GPL-3.0, so the app carries its licences and its own complete source.
+# The app bundles GPL libraries, so it carries their licences and its own complete source.
+cp "$ROOT/LICENSE" "$APP/Contents/Resources/Licences/TuneLift - LICENSE.txt"
 "$PY/python" - "$APP/Contents/Resources/Licences" <<'PY'
 import sys
 from importlib.metadata import distributions
@@ -41,7 +42,7 @@ for d in distributions():
             (out / f"{d.metadata['Name']} {d.version} - {f.name}.txt").write_bytes(Path(d.locate_file(f)).read_bytes())
 PY
 tar -czf "$APP/Contents/Resources/Licences/TuneLift source.tar.gz" -C "$ROOT" --exclude .build --exclude __pycache__ \
-  src tests app pyproject.toml uv.lock README.md
+  src tests app pyproject.toml uv.lock README.md LICENSE
 
 # Sign from the inside out. Every library needs the same signature, or the hardened runtime refuses to load it.
 find "$APP/Contents/Resources/helper" -type f -print0 | while IFS= read -r -d '' f; do

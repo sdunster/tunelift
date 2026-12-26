@@ -68,9 +68,14 @@ must be notarised, or their Mac will refuse to open it:
 2. Run `xcrun notarytool store-credentials tunelift` once and follow the prompts.
 3. Run `app/build.sh notarise` and send `dist/TuneLift.zip`.
 
-`pymobiledevice3` is GPL-3.0, so the app carries its licences and this source (Help > Licences and Source Code).
+The app carries its licences and this source (Help > Licences and Source Code).
 Music cannot be told which library to open, so for any other library the app has the person hold Option.
 
 ## Tests
 
 `uv run pytest`. They need macOS and `ffmpeg`, and use a fake phone and a fake Music app, so they never touch yours.
+
+## Licence
+
+This source code is under the [MIT licence](LICENSE). The built app also bundles `pymobiledevice3` (GPL-3.0) and
+`mutagen` (GPL-2.0 or later), so the app as a whole is distributed under GPL-3.0.
