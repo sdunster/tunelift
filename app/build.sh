@@ -3,6 +3,7 @@
 #   ./build.sh            build and sign with the best certificate on this Mac
 #   ./build.sh notarise   also have Apple notarise it, ready to send to someone else. Needs a "Developer ID
 #                         Application" certificate, and once: xcrun notarytool store-credentials tunelift
+#                         or an App Store Connect key in NOTARY_KEY_FILE, NOTARY_KEY_ID and NOTARY_ISSUER.
 set -euo pipefail
 cd "$(dirname "$0")"
 ROOT=$(cd .. && pwd); WORK="$ROOT/build"; DIST="$ROOT/dist"; APP="$DIST/TuneLift.app"; PY="$ROOT/.venv/bin"
@@ -55,7 +56,9 @@ codesign --verify --deep --strict "$APP"
 
 if [ "${1:-}" = notarise ]; then
   ditto -c -k --keepParent "$APP" "$WORK/upload.zip"
-  xcrun notarytool submit "$WORK/upload.zip" --keychain-profile tunelift --wait
+  NOTARY=(--keychain-profile tunelift)
+  [ -z "${NOTARY_KEY_FILE:-}" ] || NOTARY=(--key "$NOTARY_KEY_FILE" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER")
+  xcrun notarytool submit "$WORK/upload.zip" "${NOTARY[@]}" --wait --timeout 40m
   xcrun stapler staple "$APP"
   spctl --assess --type execute --verbose "$APP"
 fi

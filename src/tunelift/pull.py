@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import os
 import re
 import shutil
@@ -140,7 +141,44 @@ async def scan(source: Source, library_folder: Path) -> Manifest:
     return m
 
 
-async def pull(source: Source, ws: Workspace, ui: UI, include_unlisted: bool = False) -> Manifest:
+def _existing(path: Path) -> Path:
+    while not path.exists() and path != path.parent:
+        path = path.parent
+    return path
+
+
+def share_space(a: Path, b: Path) -> bool:
+    """Whether two paths draw on the same free space. APFS volumes in one container do, despite being separate."""
+    a, b = _existing(a), _existing(b)
+    return a.stat().st_dev == b.stat().st_dev or shutil.disk_usage(a).total == shutil.disk_usage(b).total
+
+
+def check_space(ws: Workspace, todo: list[Track], media: Path | None, imported: set[str], songs_only: bool = False) -> None:
+    """Stop before copying anything if the disk could fill up, either now or later when Music makes its own copies.
+
+    `media` is Music's media folder, if known. `imported` are songs Music already has.
+    """
+    songs = sum(t.size for t in todo if not (ws.files / t.device_path).exists())
+    free = shutil.disk_usage(ws.root).free
+    if songs + SPARE_BYTES > free:
+        raise TuneLiftError(f"Not enough disk space: {songs / 1e9:.1f} GB to copy, {free / 1e9:.1f} GB free.", "space-songs")
+    if songs_only:
+        return
+    # Only the files themselves say whether their artwork is embedded, so this is the most it could be.
+    artwork = sum(t.size for t in todo if t.artwork_device_path and not (ws.files / t.device_path).exists())
+    music = sum(t.size for t in todo if t.id not in imported)
+    here = songs + artwork
+    if media is None or share_space(ws.root, media):
+        here += music
+    elif music + SPARE_BYTES > (there := shutil.disk_usage(_existing(media)).free):
+        raise TuneLiftError(f"Music's media folder ({media}) may need {music / 1e9:.1f} GB for its own copies of these songs, "
+                            f"and has {there / 1e9:.1f} GB free.", "space")
+    if here + SPARE_BYTES > free:
+        raise TuneLiftError(f"This may need up to {(here + SPARE_BYTES) / 1e9:.1f} GB while it runs, and {free / 1e9:.1f} GB is free. "
+                            "That is the most it could need, counting the copies Music makes for itself; it is often less.", "space")
+
+
+async def _scan_into(source: Source, ws: Workspace, ui: UI, include_unlisted: bool) -> Manifest:
     ws.create()
     ui.info("Reading the phone's music library...")
     m = await scan(source, ws.library)
@@ -151,32 +189,53 @@ async def pull(source: Source, ws: Workspace, ui: UI, include_unlisted: bool = F
             m.tracks.append(Track(id=f"file:{p}", device_path=p, from_database=False, size=st.size if st else 0,
                                   status="drm" if drm else "pending", detail="protected by FairPlay" if drm else ""))
         m.unlisted = []
+    return m
 
-    todo = [t for t in m.tracks if t.status == "pending"]
-    need = sum(t.size for t in todo if not (ws.files / t.device_path).exists())
-    free = shutil.disk_usage(ws.root).free
-    if need + SPARE_BYTES > free:
-        raise TuneLiftError(f"Not enough disk space: {need / 1e9:.1f} GB to copy, {free / 1e9:.1f} GB free.")
 
-    for i, t in enumerate(todo, 1):
-        ui.progress(i, len(todo), t.label)
-        local = ws.files / t.device_path
-        try:
-            await fetch(source, t.device_path, local)
-        except TuneLiftError:
-            raise
-        except (ConnectionError, EOFError):
-            raise
-        except OSError as e:  # includes AFC errors for a single file
-            t.status, t.detail = "failed", str(e)
-            continue
-        t.status, t.detail = audio.inspect(local)
-        t.local_path = str(local.relative_to(ws.root))
-        if t.status == "ready":
-            audio.fill_from_tags(t, local)
-            await _add_artwork(source, ws, t, local)
+async def list_songs(source: Source, ws: Workspace, ui: UI, include_unlisted: bool = False) -> Manifest:
+    """Record what is on the phone, for an import that copies each song as it goes. Copies no audio."""
+    m = await _scan_into(source, ws, ui, include_unlisted)
+    try:
+        # Some songs only turn out to be unusable once copied. Remember them, rather than copy them every time.
+        unusable = {(t.id, t.device_path, t.size): t for t in Manifest.load(ws.manifest).tracks if t.status in ("drm", "unsupported")}
+    except TuneLiftError:
+        unusable = {}
+    for t in m.tracks:
+        if t.status == "pending" and (old := unusable.get((t.id, t.device_path, t.size))):
+            t.status, t.detail = old.status, old.detail
     m.save(ws.manifest)
     return m
+
+
+async def pull(source: Source, ws: Workspace, ui: UI, include_unlisted: bool = False, media: Path | None = None,
+               imported: set[str] = frozenset(), songs_only: bool = False) -> Manifest:
+    m = await _scan_into(source, ws, ui, include_unlisted)
+    todo = [t for t in m.tracks if t.status == "pending"]
+    check_space(ws, todo, media, imported, songs_only)
+    for i, t in enumerate(todo, 1):
+        ui.progress(i, len(todo), t.label)
+        await pull_song(source, ws, t)
+    m.save(ws.manifest)
+    return m
+
+
+async def pull_song(source: Source, ws: Workspace, t: Track) -> None:
+    """Copy one song and make it ready to import. `t.status` says how that went."""
+    local = ws.files / t.device_path
+    try:
+        await fetch(source, t.device_path, local)
+    except (TuneLiftError, ConnectionError, EOFError):
+        raise
+    except OSError as e:  # includes AFC errors for a single file
+        if e.errno == errno.ENOSPC:
+            raise TuneLiftError("This Mac has run out of disk space. Free some up, then carry on from where this stopped.") from e
+        t.status, t.detail = "failed", str(e)
+        return
+    t.status, t.detail = audio.inspect(local)
+    t.local_path = str(local.relative_to(ws.root))
+    if t.status == "ready":
+        audio.fill_from_tags(t, local)
+        await _add_artwork(source, ws, t, local)
 
 
 async def _add_artwork(source: Source, ws: Workspace, t: Track, local: Path) -> None:

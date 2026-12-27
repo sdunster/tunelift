@@ -13,14 +13,16 @@ struct RootView: View {
                 case .welcome: WelcomeView()
                 case .device: DeviceView()
                 case .library: LibraryView()
-                case .copying: WorkingView(title: "Copying from \(model.device?.name ?? "your iPhone")",
+                case .copying: WorkingView(title: "\(model.saveSpace ? "Reading" : "Copying from") \(model.device?.name ?? "your iPhone")",
                                            note: "Keep it plugged in. If it asks, unlock it and tap Trust. Nothing on it will be changed.")
                 case .copied: CopiedView()
                 case .unplug: UnplugView()
                 case .openLibrary: OpenLibraryView()
                 case .review: ReviewView()
                 case .importing: WorkingView(title: "Adding to Music",
-                                             note: "Music will close and reopen while its library is backed up. Please don't use Music until this finishes.")
+                                             note: model.saveSpace
+                                                ? "Music will restart, then songs are copied one at a time. Keep your iPhone plugged in once it's asked for, and please don't use Music until this finishes."
+                                                : "Music will close and reopen while its library is backed up. Please don't use Music until this finishes.")
                 case .done: DoneView()
                 }
             }
@@ -34,8 +36,16 @@ struct RootView: View {
                     NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")!)
                 }
             }
-            Button("OK", role: .cancel) {}
-        } message: { Text($0.message) }
+            if p.code.hasPrefix("space") {
+                Button("Copy One at a Time") { model.saveSpace = true; model.copyFromPhone() }
+                if p.code == "space" { Button("Copy Anyway") { model.copyFromPhone(songsOnly: true) } }
+                Button("Cancel", role: .cancel) {}
+            } else {
+                Button("OK", role: .cancel) {}
+            }
+        } message: { p in
+            Text(p.message + (p.code.hasPrefix("space") ? "\n\nYou can copy one song at a time instead, which needs less free space. It's slower, your iPhone must stay connected, and you can't use Music until it finishes." : ""))
+        }
         .alert("Import undone", isPresented: Binding(get: { model.undone != nil }, set: { if !$0 { model.undone = nil } }),
                presenting: model.undone) { _ in Button("OK") {} } message: { e in
             let n = if case .count(let n)? = e.songs { n } else { 0 }
@@ -48,6 +58,8 @@ struct RootView: View {
 func count(_ n: Int, _ one: String, _ many: String? = nil) -> String {
     "\(n.formatted()) \(n == 1 ? one : many ?? one + "s")"
 }
+
+func size(_ bytes: Int?) -> String { Int64(bytes ?? 0).formatted(.byteCount(style: .file)) }
 
 struct StageBar: View {
     let current: Int
@@ -213,22 +225,33 @@ struct LibraryView: View {
     @State private var choosing = false
 
     var body: some View {
+        @Bindable var model = model
         Page(title: "Which Music library?", subtitle: "Most people have just one. Your songs will be added to the library you pick, alongside what's already there.") {
-            ScrollView {
-                VStack(spacing: 10) {
-                    ForEach(model.libraries) { l in
-                        ChoiceRow(icon: "music.note.house", title: l.name, detail: l.folder, badge: l.current ? "Open in Music" : nil,
-                                  selected: model.choice == .existing(l.path)) { model.choice = .existing(l.path) }
+            VStack(spacing: 12) {
+                ScrollView {
+                    VStack(spacing: 10) {
+                        ForEach(model.libraries) { l in
+                            ChoiceRow(icon: "music.note.house", title: l.name, detail: l.folder, badge: l.current ? "Open in Music" : nil,
+                                      selected: model.choice == .existing(l.path)) { model.choice = .existing(l.path) }
+                        }
+                        ChoiceRow(icon: "plus.square.dashed", title: "A new, empty library", detail: "Keeps these songs separate from your own",
+                                  selected: model.choice == .new) { model.choice = .new }
+                        Button("Choose Another Library…") { choosing = true }.buttonStyle(.link).padding(.top, 4)
                     }
-                    ChoiceRow(icon: "plus.square.dashed", title: "A new, empty library", detail: "Keeps these songs separate from your own",
-                              selected: model.choice == .new) { model.choice = .new }
-                    Button("Choose Another Library…") { choosing = true }.buttonStyle(.link).padding(.top, 4)
                 }
+                Toggle(isOn: $model.saveSpace) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Use less space while copying").fontWeight(.medium)
+                        Text("Only needed if this Mac is short on space. Songs are copied one at a time, which is slower. Your iPhone must stay connected and you can't use Music until it finishes.")
+                            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         } buttons: {
             Button("Back") { model.step = .device }
             Spacer()
-            Button("Copy from iPhone") { model.copyFromPhone() }
+            Button(model.saveSpace ? "Find Songs" : "Copy from iPhone") { model.copyFromPhone() }
                 .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction).disabled(model.choice == nil || model.device == nil)
         }
         .fileImporter(isPresented: $choosing, allowedContentTypes: [UTType("com.apple.Music.library") ?? .package]) { r in
@@ -282,8 +305,8 @@ struct CopiedView: View {
     var body: some View {
         let e = model.pulled
         let ready = e?.ready ?? 0
-        Page(title: ready > 0 ? "\(count(ready, "song")) copied" : "No songs to copy",
-             subtitle: ready > 0 ? "They're on this Mac now. Next, they need to go into Music." : "TuneLift didn't find any songs on this iPhone that it can copy.") {
+        Page(title: ready > 0 ? "\(count(ready, "song")) \(model.saveSpace ? "found" : "copied")" : "No songs to copy",
+             subtitle: ready > 0 ? (model.saveSpace ? "They'll be copied into Music one at a time. No other copies are kept on this Mac, so importing them again would need your iPhone." : "They're on this Mac now. Next, they need to go into Music.") : "TuneLift didn't find any songs on this iPhone that it can copy.") {
             VStack(alignment: .leading, spacing: 16) {
                 if let n = e?.playlists, n > 0 { InfoRow(icon: "music.note.list", title: count(n, "playlist"), text: "These will be recreated in Music.") }
                 if let n = e?.cloud, n > 0 {
@@ -307,7 +330,7 @@ struct UnplugView: View {
     @Environment(Model.self) private var model
 
     var body: some View {
-        Page(title: "Now unplug your iPhone", subtitle: "TuneLift has everything it needs. Music can refuse to switch or reopen a library while an iPhone is connected.") {
+        Page(title: "Now unplug your iPhone", subtitle: "\(model.saveSpace ? "You'll plug it back in shortly." : "TuneLift has everything it needs.") Music can refuse to switch or reopen a library while an iPhone is connected.") {
             VStack(spacing: 14) {
                 Image(systemName: "iphone.slash").font(.system(size: 46)).foregroundStyle(.secondary)
                 HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Waiting for it to be unplugged…").foregroundStyle(.secondary) }
@@ -411,7 +434,16 @@ struct DoneView: View {
                     .font(.system(size: 64)).foregroundStyle(problems.isEmpty ? .green : .orange)
                 if problems.isEmpty { Text("Everything was checked and matches your iPhone.").foregroundStyle(.secondary) }
                 Details(title: count(problems.count, "thing") + " to know about", lines: problems)
-                if model.busy { ProgressView("Undoing…") }
+                if model.busy { ProgressView() }
+                if let c = model.cleaned {
+                    Text("\(size(c.bytes)) freed." + ((c.keptBytes ?? 0) > 0 ? " \(size(c.keptBytes)) was kept, because Music may not have its own copy." : ""))
+                        .foregroundStyle(.secondary).multilineTextAlignment(.center)
+                } else if let n = e?.spareBytes, n > 0 {
+                    VStack(spacing: 8) {
+                        Text("Music has its own copies of these songs, so the ones TuneLift made can go.").foregroundStyle(.secondary)
+                        Button("Delete Extra Copies (\(size(n)))") { model.deleteCopies() }.disabled(model.busy)
+                    }
+                }
             }
         } buttons: {
             Button("Undo…") { confirmUndo = true }.disabled(model.busy || model.undoInfo == nil)

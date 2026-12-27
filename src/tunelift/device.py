@@ -6,6 +6,7 @@ listing, stat and reading.
 
 from __future__ import annotations
 
+import asyncio
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -108,6 +109,18 @@ async def list_devices() -> list[tuple[str, str]]:
         if d.serial not in found or d.is_usb:
             found[d.serial] = d.connection_type
     return list(found.items())
+
+
+async def wait_for_device(udid: str, on_wait=lambda message: None, seconds: int = 900) -> None:
+    """Give someone who unplugged the phone time to plug it back in."""
+    if udid in dict(await list_devices()):
+        return
+    on_wait("Plug your iPhone back in and unlock it.")
+    for _ in range(seconds):
+        await asyncio.sleep(1)
+        if udid in dict(await list_devices()):
+            return
+    raise TuneLiftError("The iPhone was not plugged back in. Connect it and try again.", "device")
 
 
 @asynccontextmanager

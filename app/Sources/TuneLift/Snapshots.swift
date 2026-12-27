@@ -28,7 +28,7 @@ enum Snapshots {
                        Library(path: "/Volumes/Media/Old Library.musiclibrary", name: "Old Library", current: false, modified: 0)]
         m.pulled = event(#"{"event":"pulled","workspace":"/tmp","ready":1284,"protected":12,"cloud":801,"playlists":9,"problems":["Björk - Jóga: got 12 of 40 bytes"]}"#)
         m.plan = event(#"{"event":"plan","add":1271,"finish":0,"already":13,"playlists":8,"same_name":["Running"],"library_tracks":4639,"cloud_synced":4489,"songs":["Björk - Jóga"],"has_work":true}"#)
-        m.result = event(#"{"event":"imported","added":1271,"playlists":8,"problems":[]}"#)
+        m.result = event(#"{"event":"imported","added":1271,"playlists":8,"problems":[],"spare_bytes":9800000000}"#)
         m.activity = "Scott Joplin - The Entertainer"
         m.progress = (412, 1284)
         let dir = URL(filePath: ProcessInfo.processInfo.environment["SNAPSHOT_DIR"]!)
@@ -59,6 +59,9 @@ enum Snapshots {
             m.choice = .existing(m.libraries[1].path)
             m.unexpectedLibrary = "/Users/alex/Music/Music/Music Library.musiclibrary"
             for (s, n) in [(Step.openLibrary, "7-open"), (.review, "8-review"), (.done, "9-done")] { m.step = s; await shoot(n) }
+            m.saveSpace = true
+            m.cleaned = event(#"{"event":"cleaned","bytes":9800000000,"kept":2,"kept_bytes":14000000}"#)
+            for (s, n) in [(Step.library, "s3-library"), (.copied, "s5-copied"), (.unplug, "s6-unplug"), (.importing, "s8-importing"), (.done, "s9-done")] { m.step = s; await shoot(n) }
             exit(0)
         }
     }

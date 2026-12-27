@@ -33,12 +33,15 @@ final class Model {
     var libraries: [Library] = []
     var choice: LibraryChoice?
     var undoInfo: UndoInfo?
+    /// Copy, import and delete one song at a time, instead of copying them all first.
+    var saveSpace = false
 
     var progress: (done: Int, total: Int)?
     var activity = ""
     var pulled: Event?
     var plan: Event?
     var result: Event?
+    var cleaned: Event?
     var warnings: [String] = []
     var problem: Problem?
     var busy = false
@@ -147,11 +150,12 @@ final class Model {
 
     func stopWork() { worker?.stop() }
 
-    func copyFromPhone() {
+    /// `songsOnly` goes ahead even if there may not be room for the copies made later.
+    func copyFromPhone(songsOnly: Bool = false) {
         guard let device else { return }
         step = .copying
         warnings = []
-        run(["pull", "--udid", device.udid], failTo: .library) { [self] e in
+        run(["pull", "--udid", device.udid] + (saveSpace ? ["--list-only"] : songsOnly ? ["--songs-only"] : []), failTo: .library) { [self] e in
             pulled = e
             step = .copied
         }
@@ -177,18 +181,25 @@ final class Model {
         libraryPoll?.cancel()
         step = .review
         plan = nil
-        run(["plan", "--workspace", workspace, "--library", path], failTo: nil) { [self] e in plan = e }
+        run(["plan", "--workspace", workspace, "--library", path] + (saveSpace ? ["--from-phone"] : []), failTo: nil) { [self] e in plan = e }
     }
 
     func importNow() {
         guard let path = libraryPath, let workspace = pulled?.workspace else { return }
         step = .importing
         warnings = []
-        run(["import", "--workspace", workspace, "--library", path], failTo: .review) { [self] e in
+        cleaned = nil
+        run(["import", "--workspace", workspace, "--library", path] + (saveSpace ? ["--from-phone"] : []), failTo: .review) { [self] e in
             result = e
             step = .done
             Task { await refresh() }
         }
+    }
+
+    /// Delete the copies from the iPhone that Music has its own copy of.
+    func deleteCopies() {
+        guard let path = libraryPath, let workspace = pulled?.workspace else { return }
+        run(["clean", "--workspace", workspace, "--library", path], failTo: nil) { [self] e in cleaned = e }
     }
 
     func undo() {
@@ -204,6 +215,7 @@ final class Model {
         pulled = nil
         plan = nil
         result = nil
+        cleaned = nil
         choice = nil
         step = .welcome
         Task { await refresh() }

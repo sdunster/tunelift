@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import threading
 import unicodedata
@@ -12,13 +13,15 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
+from . import audio
 from .models import Manifest, Playlist, Track, TuneLiftError
-from .musicapp import RS, US, LibraryInfo, MusicApp, same_path
-from .pull import Workspace
+from .musicapp import RS, US, ExistingTrack, ImportedState, LibraryInfo, MusicApp, same_path
+from .pull import Workspace, pull_song, share_space
 from .ui import UI
 
 BATCH = 20
 SPARE_BYTES = 1 << 30
+COPY_SETTING = "Settings > Files > 'Copy files to Music Media folder when adding to library'"
 
 
 @dataclass
@@ -59,6 +62,11 @@ def sessions(ws: Workspace) -> list[Session]:
     return [Session(p.parent) for p in sorted(ws.imports.glob("*/session.json"))]
 
 
+def imported_ids(ws: Workspace) -> set[str]:
+    """Songs that an import from this workspace added to any library."""
+    return {i for s in sessions(ws) for i in s.state()["added"]}
+
+
 @dataclass
 class Plan:
     library: LibraryInfo
@@ -88,7 +96,24 @@ def _norm(text: str) -> str:
     return " ".join(unicodedata.normalize("NFC", text).casefold().split())
 
 
-def build_plan(ws: Workspace, m: Manifest, lib: LibraryInfo) -> Plan:
+class _Twins:
+    """Finds songs a library already has, by title, artist, album and length."""
+
+    def __init__(self, lib: LibraryInfo):
+        self.index = defaultdict(list)
+        for e in lib.tracks:
+            self.index[(_norm(e.title), _norm(e.artist), _norm(e.album))].append(e)
+
+    def find(self, t: Track) -> ExistingTrack | None:
+        # An untitled track would match every other untitled track, so never treat it as a duplicate.
+        if not t.title:
+            return None
+        return next((e for e in self.index[(_norm(t.title), _norm(t.artist), _norm(t.album))]
+                     if abs(e.seconds - t.duration_ms / 1000) <= 2), None)
+
+
+def build_plan(ws: Workspace, m: Manifest, lib: LibraryInfo, from_phone: bool = False) -> Plan:
+    """`from_phone` plans an import that copies each song as it goes, so songs need not be on this Mac yet."""
     plan = Plan(lib)
     in_library = {t.pid for t in lib.tracks}
     added: dict[str, str] = {}
@@ -104,12 +129,9 @@ def build_plan(ws: Workspace, m: Manifest, lib: LibraryInfo) -> Plan:
         made |= st["playlist-added"]
         made_done |= set(st["playlist-done"].values())
 
-    index = defaultdict(list)
-    for e in lib.tracks:
-        index[(_norm(e.title), _norm(e.artist), _norm(e.album))].append(e)
-
+    twins = _Twins(lib)
     for t in m.tracks:
-        if t.status != "ready":
+        if t.status not in (("ready", "pending", "failed") if from_phone else ("ready", "pending")):
             plan.blocked.append(t)
             continue
         pid = added.get(t.id)
@@ -120,15 +142,12 @@ def build_plan(ws: Workspace, m: Manifest, lib: LibraryInfo) -> Plan:
             else:
                 plan.finish.append((t, pid))
             continue
-        # An untitled track would match every other untitled track, so never treat it as a duplicate.
-        twin = t.title and next((e for e in index[(_norm(t.title), _norm(t.artist), _norm(t.album))]
-                                 if abs(e.seconds - t.duration_ms / 1000) <= 2), None)
-        if twin:
+        if twin := twins.find(t):
             plan.have[t.id] = twin.pid
             plan.duplicates += 1
             continue
         local = ws.root / t.local_path
-        if not t.local_path or not local.is_file() or not local.stat().st_size:
+        if not from_phone and (not t.local_path or not local.is_file() or not local.stat().st_size):
             plan.changed.append(t)
             continue
         plan.add.append(t)
@@ -260,13 +279,17 @@ def _add(music: MusicApp, s: Session, library_id: str, jobs: list[tuple[str, str
         batch.unlink(missing_ok=True)
 
 
-def run_import(ws: Workspace, m: Manifest, plan: Plan, music: MusicApp, ui: UI) -> Session:
+def _begin(ws: Workspace, m: Manifest, plan: Plan, music: MusicApp, ui: UI, extra: int = 0) -> Session:
+    """Check there is room, back up the library and start a journal. `extra` is space needed in the workspace."""
     lib = plan.library
     if not lib.path or not lib.path.is_dir():
         raise TuneLiftError("Could not work out where the open Music library is stored, so it cannot be backed up. Stopping.")
     space = lib.media_folder if lib.media_folder and lib.media_folder.is_dir() else lib.path
-    if plan.bytes + SPARE_BYTES > shutil.disk_usage(space).free:
-        raise TuneLiftError(f"Not enough disk space for {plan.bytes / 1e9:.1f} GB of music in {space}.")
+    need = plan.bytes + (extra if share_space(ws.root, space) else 0)
+    if need + SPARE_BYTES > shutil.disk_usage(space).free:
+        raise TuneLiftError(f"Not enough disk space for {need / 1e9:.1f} GB of music in {space}.")
+    if extra + SPARE_BYTES > shutil.disk_usage(ws.root).free:
+        raise TuneLiftError(f"Not enough disk space in {ws.root}.")
 
     describe_library(lib, ui)
     music.expected = lib.path
@@ -283,17 +306,84 @@ def run_import(ws: Workspace, m: Manifest, plan: Plan, music: MusicApp, ui: UI) 
         "library_id": lib.persistent_id, "library_path": str(lib.path), "backup": str(backup),
         "tracks_before": lib.track_count, "device": m.device_name, "started": datetime.now().isoformat(),
     }, indent=1), encoding="utf-8")
+    return s
 
+
+def run_import(ws: Workspace, m: Manifest, plan: Plan, music: MusicApp, ui: UI) -> Session:
+    s, lib = _begin(ws, m, plan, music, ui), plan.library
     with _song_progress(s, [t for t, _ in plan.finish] + plan.add, ui):
         if plan.finish:
             _add(music, s, lib.persistent_id, [("update", pid, t) for t, pid in plan.finish])
         if plan.add:
-            _trial_song(ws, plan, music, s, ui)
+            t = plan.add[0]
+            ui.info(f"Trying one song first: {t.label}")
+            _add(music, s, lib.persistent_id, [("add", str(ws.root / t.local_path), t)])
+            if _inside(ws, _check_first(t, music, s).location):
+                ui.warn(f"Music is not copying songs into its media folder; it will play them from {ws.root}, so that folder "
+                        f"must never be deleted. To change this, turn on {COPY_SETTING}.")
         rest = plan.add[1:]
         for start in range(0, len(rest), BATCH):
             part = rest[start:start + BATCH]
             _add(music, s, lib.persistent_id, [("add", str(ws.root / t.local_path), t) for t in part])
+    _add_playlists(plan, music, s, ui)
+    return s
 
+
+async def run_import_from_phone(ws: Workspace, m: Manifest, plan: Plan, music: MusicApp, ui: UI, connect) -> Session:
+    """Copy, import and delete one song at a time, so the songs are never all on this Mac twice.
+
+    `connect` opens the phone. It is called after Music has reopened, because Music can refuse to reopen its
+    library while a phone is plugged in, so the phone may have to be unplugged until then.
+    """
+    # The song, a copy with artwork, and room for one more that could not be deleted.
+    s = _begin(ws, m, plan, music, ui, extra=3 * max((t.size for t in plan.add), default=0))
+    lib, twins, total = plan.library, _Twins(plan.library), len(plan.finish) + len(plan.add)
+    if plan.finish:
+        with _song_progress(s, [t for t, _ in plan.finish], ui):
+            _add(music, s, lib.persistent_id, [("update", pid, t) for t, pid in plan.finish])
+    first = True
+    try:
+        if plan.add:
+            async with connect() as source:
+                for i, t in enumerate(plan.add, len(plan.finish) + 1):
+                    ui.progress(i, total, t.label)
+                    await pull_song(source, ws, t)
+                    if t.status != "ready":
+                        ui.warn(f"{t.label}: {t.detail}")
+                        _delete_copies(ws, t, s)
+                        continue
+                    if twins.find(t):  # only its tags, now readable, gave it away
+                        _delete_copies(ws, t, s)
+                        continue
+                    _add(music, s, lib.persistent_id, [("add", str(ws.root / t.local_path), t)])
+                    if first:
+                        got = _check_first(t, music, s)
+                        first = False
+                    else:
+                        pid = s.state()["added"].get(t.id)
+                        if not pid:  # refused; verify() reports why
+                            _delete_copies(ws, t, s)
+                            continue
+                        got = music.inspect([pid])[pid]
+                    if _inside(ws, got.location):
+                        if music.remove(lib.persistent_id, s.journal, "track", [s.state()["added"][t.id]]):
+                            _delete_copies(ws, t, s)
+                        raise TuneLiftError(
+                            "Music is set to play songs from where they are instead of copying them, so copying one song at a time "
+                            f"can't work. In Music, turn on {COPY_SETTING}, then try again. The song this was found with "
+                            "has been taken out again.", "copying")
+                    if _has_own_copy(ws, t, got):
+                        _delete_copies(ws, t, s)
+    finally:
+        m.save(ws.manifest)
+    # Only now is it known which songs could be used.
+    _add_playlists(build_plan(ws, m, music.library()), music, s, ui)
+    clean_up(ws, m, music)  # anything Music was still busy with, or left by an interrupted run
+    return s
+
+
+def _add_playlists(plan: Plan, music: MusicApp, s: Session, ui: UI) -> None:
+    lib = plan.library
     pids = plan.have | s.state()["added"]
     if plan.partial_playlists:  # ours, from an interrupted run
         music.remove(lib.persistent_id, s.journal, "playlist", plan.partial_playlists)
@@ -310,14 +400,14 @@ def run_import(ws: Workspace, m: Manifest, plan: Plan, music: MusicApp, ui: UI) 
             ui.warn(f"Playlist {p.name}: {e}")
         if pid := s.state()["playlist-added"].get(p.id):
             plan.playlist_pids[p.id] = pid
-    return s
 
 
-def _trial_song(ws: Workspace, plan: Plan, music: MusicApp, s: Session, ui: UI) -> None:
-    """Import one song and check it before committing to the rest."""
-    t = plan.add[0]
-    ui.info(f"Trying one song first: {t.label}")
-    _add(music, s, plan.library.persistent_id, [("add", str(ws.root / t.local_path), t)])
+def _inside(ws: Workspace, location: str) -> bool:
+    return bool(location) and Path(location).resolve().is_relative_to(ws.root.resolve())
+
+
+def _check_first(t: Track, music: MusicApp, s: Session) -> ImportedState:
+    """Check the first song came out right before committing to the rest."""
     undo = "Nothing else was imported. To remove the trial song, run: tunelift undo"
     pid = s.state()["added"].get(t.id)
     if not pid:
@@ -329,9 +419,84 @@ def _trial_song(ws: Workspace, plan: Plan, music: MusicApp, s: Session, ui: UI) 
         raise TuneLiftError(f"The first song came out as {got.title!r} instead of {t.title!r}. {undo}")
     if not got.location:
         raise TuneLiftError(f"Music did not report where it stored the first song. {undo}")
-    if Path(got.location).resolve().is_relative_to(ws.root.resolve()):
-        ui.warn(f"Music is not copying songs into its media folder; it will play them from {ws.root}, so that folder "
-                "must never be deleted. To change this, turn on Settings > Files > 'Copy files to Music Media folder when adding to library'.")
+    return got
+
+
+# Deleting the copies made on this Mac. Music has a preference for whether it copies the songs it is given, but it is
+# undocumented and usually absent, so the only thing trusted is where Music says each song is, and what is there.
+
+def _copies(ws: Workspace, t: Track) -> list[Path]:
+    return [p for p in (ws.files / t.device_path, ws.prepared / t.device_path) if p.is_file()]
+
+
+def _has_own_copy(ws: Workspace, t: Track, got: ImportedState | None) -> bool:
+    """Whether Music holds a complete copy of this song outside the workspace."""
+    if not got or not got.present or not got.location or _inside(ws, got.location):
+        return False
+    theirs, ours = Path(got.location), _copies(ws, t)
+    try:
+        if any(os.path.samefile(theirs, p) for p in ours):
+            return False
+        # Music rewrites tags, so the size may differ a little. When in doubt the copy here is kept.
+        return (all(theirs.stat().st_size >= 0.9 * p.stat().st_size for p in ours)
+                and audio.inspect(theirs)[0] == "ready"
+                and all(abs(audio.seconds(theirs) - audio.seconds(p)) < 2 for p in ours))
+    except OSError:
+        return False
+
+
+def _other_libraries(ws: Workspace, library: Path) -> set[str]:
+    """Songs added to other libraries, which cannot be asked now and might play them from the workspace."""
+    return {i for s in sessions(ws) if not same_path(Path(s.details["library_path"]), library) for i in s.state()["added"]}
+
+
+def _delete_copies(ws: Workspace, t: Track, s: Session) -> None:
+    if t.id not in _other_libraries(ws, Path(s.details["library_path"])):
+        for p in _copies(ws, t):
+            p.unlink()
+
+
+@dataclass
+class Copies:
+    songs: list[Track] = field(default_factory=list)  # Music has its own copy, so the one here can go
+    bytes: int = 0
+    kept: int = 0
+    kept_bytes: int = 0
+
+
+def spare_copies(ws: Workspace, m: Manifest, music: MusicApp) -> Copies:
+    """Find copies in the workspace that Music does not need."""
+    library = music.preferences()[0]
+    if library is None:
+        raise TuneLiftError("Could not work out which library Music has open.")
+    added: dict[str, str] = {}
+    for s in sessions(ws):
+        if same_path(Path(s.details["library_path"]), library):
+            added |= s.state()["added"]
+    here = [t for t in m.tracks if _copies(ws, t)]
+    pids = [added[t.id] for t in here if t.id in added]
+    found = music.inspect(pids) if pids else {}
+    others, result = _other_libraries(ws, library), Copies()
+    for t in here:
+        size = sum(p.stat().st_size for p in _copies(ws, t))
+        if t.id not in others and _has_own_copy(ws, t, found.get(added.get(t.id, ""))):
+            result.songs.append(t)
+            result.bytes += size
+        else:
+            result.kept += 1
+            result.kept_bytes += size
+    return result
+
+
+def clean_up(ws: Workspace, m: Manifest, music: MusicApp) -> Copies:
+    """Delete, not to the Trash, the copies Music does not need. The phone still has the originals."""
+    result = spare_copies(ws, m, music)
+    for t in result.songs:
+        for p in _copies(ws, t):
+            p.unlink()
+    if not result.kept:
+        shutil.rmtree(ws.artwork, ignore_errors=True)
+    return result
 
 
 @dataclass

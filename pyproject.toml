@@ -1,6 +1,6 @@
 [project]
 name = "tunelift"
-version = "0.1.0"
+version = "1.1.0"
 description = "Copy your own music off an iPhone and into the macOS Music app"
 license = "MIT"
 license-files = ["LICENSE"]

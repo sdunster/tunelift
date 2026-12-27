@@ -36,6 +36,13 @@ def inspect(path: Path) -> tuple[str, str]:
     return "ready", ""
 
 
+def seconds(path: Path) -> float:
+    try:
+        return getattr(mutagen.File(path).info, "length", 0) or 0
+    except Exception:
+        return 0
+
+
 def fill_from_tags(track: Track, path: Path) -> None:
     """Use the file's own tags for whatever the phone's database did not say."""
     try:

@@ -1,0 +1,106 @@
+# Push a tag such as v1.1 to test, build, sign and notarise the app, and leave it in a draft release to try and publish.
+# Run it by hand to do the same without a release: the app is then attached to the run.
+# The secrets it needs are listed in README.md under "Releasing".
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+env:
+  HOMEBREW_NO_AUTO_UPDATE: 1
+
+jobs:
+  test:
+    runs-on: xcode-27
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the tag matches the versions in the source
+        if: github.ref_type == 'tag'
+        run: |
+          app=$(plutil -extract CFBundleShortVersionString raw app/Info.plist)
+          test "v$app" = "$GITHUB_REF_NAME"
+          grep -qx "version = \"$app.0\"" pyproject.toml
+          test -s ".github/release-notes/$GITHUB_REF_NAME.md"
+      - run: brew install --quiet uv ffmpeg
+      - run: uv sync --locked --managed-python --python 3.14
+      - run: uv run --no-sync pytest
+
+  build:
+    needs: test
+    runs-on: xcode-27
+    timeout-minutes: 60
+    environment: release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: brew install --quiet uv
+      # uv's own Python runs on older macOS versions. Homebrew's would only run on this runner's version or later.
+      - run: uv sync --locked --managed-python --python 3.14
+      - name: Load the signing certificate and notary key
+        env:
+          P12: ${{ secrets.DEVELOPER_ID_P12 }}
+          P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
+          NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
+        run: |
+          umask 077
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password=$(uuidgen)
+          printf '%s' "$P12" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          printf '%s\n' "$NOTARY_KEY" > "$RUNNER_TEMP/notary.p8"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 7200 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          rm "$RUNNER_TEMP/certificate.p12"
+      - name: Build, sign and notarise
+        env:
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
+        run: NOTARY_KEY_FILE="$RUNNER_TEMP/notary.p8" app/build.sh notarise
+      - name: Remove the certificate and key
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/notary.p8" "$RUNNER_TEMP/certificate.p12"
+          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: TuneLift
+          path: dist/TuneLift.zip
+          if-no-files-found: error
+
+  draft:
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: gh run download "$GITHUB_RUN_ID" --name TuneLift
+      - name: Create the draft release
+        run: |
+          # shellcheck disable=SC2016
+          { cat ".github/release-notes/$GITHUB_REF_NAME.md"
+            printf '\nSHA-256 of `TuneLift.zip`: `%s`\n' "$(sha256sum TuneLift.zip | cut -d' ' -f1)"; } > notes.md
+          gh release create "$GITHUB_REF_NAME" TuneLift.zip --draft --verify-tag \
+            --title "TuneLift ${GITHUB_REF_NAME#v}" --notes-file notes.md

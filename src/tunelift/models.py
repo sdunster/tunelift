@@ -13,7 +13,8 @@ MANIFEST_VERSION = 1
 class TuneLiftError(Exception):
     """A problem worth showing to the user as-is, without a traceback.
 
-    `code` lets the app offer a fitting button: "automation", "device" or "library".
+    `code` lets the app offer a fitting button: "automation", "device", "library", "space" (may not fit),
+    "space-songs" (will not fit) or "copying" (Music is not copying the songs it is given).
     """
 
     def __init__(self, message: str, code: str = ""):

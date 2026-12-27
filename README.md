@@ -10,15 +10,42 @@ uv run tunelift scan -v           # what is on the phone
 uv run tunelift pull              # copy it to ~/Music/TuneLift; Music is not touched
 uv run tunelift import --dry-run  # what would be added
 uv run tunelift import            # add it to whichever library is open
+uv run tunelift clean             # delete the pulled copies that Music has its own copy of
 uv run tunelift undo              # remove what the last import added
+
+uv run tunelift transfer          # or: pull and import together, one song at a time, keeping no copies
 ```
 
 `pull` and `import` can be stopped and run again; they carry on where they left off.
 
+## Disk space
+
+`pull` keeps every song in `~/Music/TuneLift`, plus a second copy of any whose artwork has to be added to the
+file, and Music then makes its own. That is two to three times the size of the music, so `pull` stops at the
+start if it might not fit (`--songs-only` overrides this). `clean` deletes the first two afterwards.
+
+`transfer` ("Use less space while copying" in the app) copies, imports and deletes one song at a time, so it needs
+room for Music's copies, a few songs and 1 GB. The space used in the end is the same as `pull`, `import` and
+`clean`; only the free space needed along the way is less. If you have the room, use those instead, because with `transfer`:
+
+- It is slower, as each song is added and checked separately.
+- The phone must stay connected until the last song. The app has you unplug it while Music restarts, then plug it back in.
+- Music can't be used for the whole run, not just the import.
+- No copies are left on this Mac, so importing into another library, or again after an undo, needs the phone.
+- Music must be set to copy files into its media folder.
+
+It is also the one to use for later top-ups after `clean`, since `pull`
+would copy everything again.
+
+Both delete a song only once Music reports it in this library, stored outside `~/Music/TuneLift`, and that file
+is there, readable and complete. Music has no documented way to ask whether "Copy files to Music Media folder
+when adding to library" is on, so this checks what it did. If it is off, `transfer` stops at the first song and
+takes it out again, and `clean` deletes nothing.
+
 ## Safety
 
 - The phone is only ever read.
-- `import` and `undo` start straight away, without asking. `import --dry-run` shows which library is open and what would change.
+- `import`, `transfer`, `clean` and `undo` start straight away, without asking. `--dry-run` (not for `undo`) shows which library is open and what would change.
 - Music is closed, its library database backed up, and reopened. If the library is then a different
   one or a different size, the import stops.
 - One song is imported and checked before the rest.
@@ -70,6 +97,24 @@ must be notarised, or their Mac will refuse to open it:
 
 The app carries its licences and this source (Help > Licences and Source Code).
 Music cannot be told which library to open, so for any other library the app has the person hold Option.
+
+## Releasing
+
+1. Set the version in `app/Info.plist` (and add one to `CFBundleVersion`) and `pyproject.toml`, run `uv lock`, and
+   write `.github/release-notes/v<version>.md`.
+2. Push that to `main`, then push a `v<version>` tag. GitHub Actions tests, builds, signs and notarises the app and
+   leaves a draft release. Running the workflow by hand does the same without a release.
+3. Try the app from the draft with a real iPhone and an empty library, then publish it.
+4. Update the version on the web page (`docs/`), which goes live as soon as it is pushed.
+
+The workflow needs these secrets, in a GitHub environment called `release`:
+
+| Secret | What it is |
+|---|---|
+| `DEVELOPER_ID_P12` | the "Developer ID Application" certificate and its private key, exported as .p12, in base64 |
+| `DEVELOPER_ID_P12_PASSWORD` | the password it was exported with |
+| `NOTARY_KEY` | the text of an App Store Connect team API key (.p8) with the Developer role |
+| `NOTARY_KEY_ID`, `NOTARY_ISSUER` | that key's ID, and the issuer ID shown above the list of keys |
 
 ## Tests
 

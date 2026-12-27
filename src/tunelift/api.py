@@ -10,13 +10,14 @@ import sys
 import threading
 import time
 from collections import Counter
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from . import importer
-from .device import FolderSource, list_devices, open_device
+from .device import FolderSource, list_devices, open_device, wait_for_device
 from .models import Manifest, TuneLiftError
 from .musicapp import MusicApp, same_path
-from .pull import DEFAULT_ROOT, Workspace, default_workspace, pull
+from .pull import DEFAULT_ROOT, Workspace, default_workspace, list_songs, pull
 
 
 def emit(event: str, **data) -> None:
@@ -102,7 +103,10 @@ async def do_pull(args) -> None:
 
     async def go(source):
         ws = Workspace(args.workspace) if args.workspace else default_workspace(source.info)
-        return ws, await pull(source, ws, ui)
+        if args.list_only:
+            return ws, await list_songs(source, ws, ui)
+        return ws, await pull(source, ws, ui, media=MusicApp().preferences()[1], imported=importer.imported_ids(ws),
+                              songs_only=args.songs_only)
 
     if args.from_folder:
         ws, m = await go(FolderSource(args.from_folder))
@@ -110,7 +114,7 @@ async def do_pull(args) -> None:
         async with open_device(args.udid, ui.info) as source:
             ws, m = await go(source)
     count = Counter(t.status for t in m.tracks)
-    emit("pulled", workspace=str(ws.root), ready=count["ready"], protected=count["drm"], cloud=m.cloud_only,
+    emit("pulled", workspace=str(ws.root), ready=count["ready"] + count["pending"], protected=count["drm"], cloud=m.cloud_only,
          playlists=sum(not p.is_folder and bool(p.track_ids) for p in m.playlists),
          problems=[f"{t.label}: {t.detail}" for t in m.tracks if t.status in ("failed", "unsupported", "missing")],
          notes=m.notes)
@@ -122,7 +126,7 @@ def _plan(args) -> tuple[Workspace, Manifest, importer.Plan, MusicApp]:
     lib = music.library()
     if not same_path(lib.path, args.library):
         raise TuneLiftError(f"Music has a different library open: {lib.path}", "library")
-    return ws, m, importer.build_plan(ws, m, lib), music
+    return ws, m, importer.build_plan(ws, m, lib, args.from_phone), music
 
 
 async def plan(args) -> None:
@@ -137,10 +141,32 @@ async def do_import(args) -> None:
     ws, m, p, music = _plan(args)
     if not p.has_work:
         raise TuneLiftError("There is nothing left to import.")
-    s = importer.run_import(ws, m, p, music, JsonUI())
+    ui = JsonUI()
+    if args.from_phone:
+        @asynccontextmanager
+        async def connect():
+            if args.from_folder:
+                yield FolderSource(args.from_folder)
+                return
+            await wait_for_device(m.udid, ui.info)
+            async with open_device(m.udid, ui.info) as source:
+                yield source
+
+        s = await importer.run_import_from_phone(ws, m, p, music, ui, connect)
+    else:
+        s = importer.run_import(ws, m, p, music, ui)
     r = importer.verify(m, s, music)
-    emit("imported", added=r.added, playlists=r.playlists, backup=s.details["backup"],
+    spare = importer.spare_copies(ws, m, music)
+    emit("imported", added=r.added, playlists=r.playlists, backup=s.details["backup"], spare_bytes=spare.bytes,
          problems=[f"{label}: {why}" for label, why in r.failed] + r.different + r.warnings)
+
+
+async def clean(args) -> None:
+    ws, music = Workspace(args.workspace), MusicApp()
+    if not same_path(music.preferences()[0], args.library):
+        raise TuneLiftError("Music has a different library open, so nothing was deleted.", "library")
+    c = importer.clean_up(ws, Manifest.load(ws.manifest), music)
+    emit("cleaned", bytes=c.bytes, kept=c.kept, kept_bytes=c.kept_bytes)
 
 
 def _undoable() -> tuple[Workspace, importer.Session] | None:
@@ -186,13 +212,16 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="tunelift-helper")
     sub = p.add_subparsers(required=True)
     for name, func in (("watch", watch), ("libraries", libraries), ("pull", do_pull), ("plan", plan),
-                       ("import", do_import), ("history", history), ("undo", undo), ("selftest", selftest)):
+                       ("import", do_import), ("clean", clean), ("history", history), ("undo", undo), ("selftest", selftest)):
         c = sub.add_parser(name)
         c.set_defaults(func=func)
         c.add_argument("--udid")
         c.add_argument("--from-folder", type=Path)
         c.add_argument("--workspace", type=Path)
         c.add_argument("--library", type=Path)
+        c.add_argument("--list-only", action="store_true")
+        c.add_argument("--songs-only", action="store_true")
+        c.add_argument("--from-phone", action="store_true")
     args = p.parse_args(argv)
     try:
         asyncio.run(args.func(args))

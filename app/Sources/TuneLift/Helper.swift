@@ -25,7 +25,7 @@ struct Event: Decodable {
     var problems: [String]?, notes: [String]?
     var add: Int?, finish: Int?, already: Int?, sameName: [String]?, bytes: Int?
     var libraryTracks: Int?, cloudSynced: Int?, songs: Songs?, hasWork: Bool?
-    var added: Int?, backup: String?
+    var added: Int?, backup: String?, spareBytes: Int?, keptBytes: Int?
 
     /// "songs" is a list of titles in a plan and a count after an undo.
     enum Songs: Decodable {

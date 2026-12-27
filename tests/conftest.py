@@ -127,6 +127,8 @@ class FakeMusic:
                            {p: sum(t in self.tracks for t in v[3]) for p, v in self.lists.items()},
                            [ExistingTrack(p, t.get("name", ""), t.get("artist", ""), t.get("album", ""), t["s"]) for p, t in self.tracks.items()])
 
+    def preferences(self): return self.lib_path, self.media
+
     def quit(self): self.running = False
     def launch(self): self.running = True
 
