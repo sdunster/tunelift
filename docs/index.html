@@ -134,10 +134,10 @@ nav a:not(.brand):not(.keep){display:none}
 <h1>Get your music off your iPhone and onto your Mac</h1>
 <p>TuneLift copies the songs stored on your iPhone into the Music app, with your playlists, ratings and play counts. It’s free and open source.</p>
 <div class="btns">
-<a class="btn main" href="https://github.com/sdunster/tunelift/releases/download/v1.0/TuneLift.zip"><svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 2v9M5 7.5 9 11.500l4-4M2.500 16h13"/></svg>Download for Mac</a>
+<a class="btn main" href="https://github.com/sdunster/tunelift/releases/download/v1.1/TuneLift.zip"><svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 2v9M5 7.5 9 11.500l4-4M2.500 16h13"/></svg>Download for Mac</a>
 <a class="btn ghost" href="#cli">Get the command line tool</a>
 </div>
-<p class="fine">Version 1.0, 44 MB. Apple silicon, macOS 14 or later. Notarised by Apple.</p>
+<p class="fine">Version 1.1, 41 MB. Apple silicon, macOS 14 or later. Notarised by Apple.</p>
 </div>
 <div class="shots">
 <div class="win"><picture><source srcset="img/copying-dark.webp" media="(prefers-color-scheme:dark)"><img src="img/copying-light.webp" width="1280" height="1176" alt="TuneLift copying from Alex’s iPhone, with 412 of 1,284 songs done"></picture></div>
@@ -185,7 +185,7 @@ nav a:not(.brand):not(.keep){display:none}
 <p class="lead">Here’s what happens behind those four steps.</p>
 <ol class="track">
 <li><strong>The iPhone is only read</strong>Nothing on it is added, changed or deleted.</li>
-<li><strong>Files land on your Mac</strong>They’re kept in Music/TuneLift in your home folder, separate from your library.</li>
+<li><strong>Files land on your Mac</strong>They’re kept in Music/TuneLift in your home folder, separate from your library. Once Music has its own copies, TuneLift can delete these for you.</li>
 <li><strong>Your library is backed up</strong>Music closes while its library database is copied, then reopens.</li>
 <li><strong>One song goes first</strong>It’s imported and checked before any of the others.</li>
 <li><strong>Every addition is logged</strong>Undo removes only what TuneLift added, and puts those files in the Trash.</li>
@@ -200,7 +200,8 @@ nav a:not(.brand):not(.keep){display:none}
 <li><strong>Keep the “date added”</strong>Music sets it to today. Songs go in oldest first, so their order is kept.</li>
 <li><strong>Keep smart playlists smart</strong>They become ordinary playlists holding the songs they contain now.</li>
 <li><strong>Limit changes to one device when Sync Library is on</strong>Songs you add or remove will also change on your other devices.</li>
-<li><strong>Promise a perfect first release</strong>Version 1.0 has been tried on macOS 27 with iOS 27 and a small library. Please <a href="https://github.com/sdunster/tunelift/issues">report problems</a>.</li>
+<li><strong>Work without spare disk space</strong>Copying can briefly need two to three times the size of your music. If that won’t fit, songs can go one at a time instead: it’s slower, your iPhone has to stay connected, and you can’t use Music until it finishes.</li>
+<li><strong>Promise perfection</strong>TuneLift is new, and has been tried on macOS 27 with iOS 27 and a small library. Please <a href="https://github.com/sdunster/tunelift/issues">report problems</a>.</li>
 </ul>
 </div></section>
 
@@ -211,22 +212,21 @@ nav a:not(.brand):not(.keep){display:none}
 <div>
 <h3>Mac app</h3>
 <p>Needs a Mac with Apple silicon and macOS 14 or later.</p>
-<a class="btn main" href="https://github.com/sdunster/tunelift/releases/download/v1.0/TuneLift.zip">Download TuneLift.zip</a>
+<a class="btn main" href="https://github.com/sdunster/tunelift/releases/download/v1.1/TuneLift.zip">Download TuneLift.zip</a>
 <ol><li>Unzip it and drag TuneLift to Applications.</li><li>Plug in your iPhone and unlock it.</li><li>Open TuneLift and follow the steps.</li><li>When macOS asks if it can control Music, click Allow.</li></ol>
-<p class="hash">SHA-256: 33f412ef6fc2e58e6d84b9c766ee5ee27ed830bf70e13c8d0aa3db147d40c548</p>
-<p class="hash"><a href="https://github.com/sdunster/tunelift/releases">All releases and notes</a></p>
+<p class="hash"><a href="https://github.com/sdunster/tunelift/releases">Release notes, checksums and earlier versions</a></p>
 </div>
 <div id="cli">
 <h3>Command line tool</h3>
 <p>Needs macOS 14 or later, Git and <a href="https://docs.astral.sh/uv/getting-started/installation/">uv</a>. Install it with:</p>
-<div class="code"><pre id="c1">uv tool install git+https://github.com/sdunster/tunelift@v1.0</pre><button type="button" data-c="c1">Copy</button></div>
+<div class="code"><pre id="c1">uv tool install git+https://github.com/sdunster/tunelift@v1.1</pre><button type="button" data-c="c1">Copy</button></div>
 <p style="margin-top:22px">Then run these in order:</p>
 <div class="code"><pre id="c2">tunelift doctor            <span># check the connection</span>
 tunelift scan              <span># see what’s on the iPhone</span>
 tunelift pull              <span># copy it to this Mac</span>
 tunelift import --dry-run  <span># preview the import</span>
 tunelift import            <span># add it to Music</span></pre></div>
-<p class="hash" style="font-size:16px"><code>tunelift undo</code> takes the last import back out. Prefer to read it first? <a href="https://github.com/sdunster/tunelift/archive/refs/tags/v1.0.zip">Download the source</a>.</p>
+<p class="hash" style="font-size:16px"><code>tunelift undo</code> takes the last import back out. Prefer to read it first? <a href="https://github.com/sdunster/tunelift/archive/refs/tags/v1.1.zip">Download the source</a>.</p>
 </div>
 </div>
 </div></section>
