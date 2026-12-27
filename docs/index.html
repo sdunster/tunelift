@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TuneLift – copy music from your iPhone to your Mac</title>
+<meta name="description" content="A free, open-source Mac app that copies the music on your iPhone into the Music app, with playlists, ratings, play counts, lyrics and artwork.">
+<meta name="theme-color" content="#0f5f7c">
+<link rel="canonical" href="https://sdunster.github.io/tunelift/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="TuneLift">
+<meta property="og:description" content="Copy the music on your iPhone into the Music app on your Mac, playlists and play counts included. Free and open source.">
+<meta property="og:url" content="https://sdunster.github.io/tunelift/">
+<meta property="og:image" content="https://sdunster.github.io/tunelift/img/social.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="img/icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gabarito:wght@500;700&display=swap">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#fff,#0a1c28);--ink:light-dark(#0b2836,#e9f4f6);--soft:light-dark(#4a6371,#a5bdc7);
+--tint:light-dark(#dff2f0,#10303c);--line:light-dark(#c9dfe0,#234654);--link:light-dark(#0b6478,#7fd8d2);
+--coral:#ff7a59;--deep:#0b3556}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.brand{font-family:Gabarito,ui-rounded,system-ui,sans-serif;line-height:1.08;text-wrap:balance;margin:0}
+h1{font-size:clamp(38px,4.5vw,58px);font-weight:700;letter-spacing:-.015em}
+h2{font-size:clamp(30px,3.8vw,46px);font-weight:700;letter-spacing:-.01em}
+h3{font-size:23px;font-weight:700}
+p{margin:0;max-width:62ch;text-wrap:pretty}
+a{color:var(--link);text-underline-offset:3px}
+a:focus-visible,button:focus-visible{outline:3px solid var(--coral);outline-offset:3px}
+img{display:block;max-width:100%;height:auto}
+.band{padding:clamp(56px,7vw,104px) max(5vw,20px)}
+.in{max-width:1180px;margin:auto}
+.lead{color:var(--soft);font-size:19px;margin-top:16px}
+.tint{background:var(--tint)}
+
+.hero{background:linear-gradient(165deg,#1a9e9e,#12718a 45%,#0b3f68);color:#fff;position:relative;overflow:hidden;padding-top:0}
+.hero>svg{position:absolute;right:-6%;top:-12%;height:125%;fill:#fff;opacity:.06;pointer-events:none}
+.hero a{color:#fff}
+nav{display:flex;flex-wrap:wrap;align-items:center;gap:4px 26px;padding:18px 0;position:relative;font-size:16px}
+nav a{text-decoration:none;padding:9px 0}
+nav a:hover{text-decoration:underline}
+.brand{display:flex;align-items:center;gap:8px;font-size:23px;font-weight:700;margin-right:auto}
+.brand img{width:42px;height:42px}
+.stage{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:clamp(32px,5vw,72px);align-items:center;padding-top:clamp(28px,4vw,56px);position:relative}
+.stage p{font-size:20px;margin-top:20px;color:#e3f5f5;max-width:34em}
+.btns{display:flex;flex-wrap:wrap;gap:12px;margin-top:30px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:52px;padding:0 24px;border-radius:14px;font-weight:650;text-decoration:none;font-size:17px}
+.btn svg{width:18px;height:18px;flex:none}
+.hero .main,.main{background:var(--coral);color:#2b0d04}
+.main:hover{background:#ff9175}
+.ghost{border:2px solid #ffffff80}.ghost:hover{background:#ffffff1f}
+.stage .fine{font-size:15px;margin-top:18px;color:#cfeaec}
+
+.win{position:relative;border-radius:14px;overflow:hidden;box-shadow:0 0 0 1px #00000026,0 24px 60px #04203555;background:light-dark(#f5f5f5,#292929)}
+.win::before{content:"";position:absolute;left:3%;top:2.6%;width:12px;height:12px;border-radius:50%;background:#ff5f57;box-shadow:20px 0 #febc2e,40px 0 #28c840}
+.win img{width:100%}
+.shots{position:relative;padding:0 0 44px 84px}
+.phone{position:absolute;left:0;bottom:0;width:27%;aspect-ratio:9/18.6;border-radius:26px;background:#071722;padding:7px;box-shadow:0 0 0 1.5px #5b7f8e,0 20px 40px #041c2e88}
+.phone>div{height:100%;border-radius:20px;background:linear-gradient(#17394b,#0c2230);padding:26px 10px 0;overflow:hidden;position:relative;font-size:11px;line-height:1.25}
+.phone>div::before{content:"";position:absolute;top:8px;left:35%;width:30%;height:9px;border-radius:9px;background:#000}
+.phone b{display:block;font:700 15px Gabarito,system-ui;margin-bottom:9px}
+.phone i{display:flex;align-items:center;gap:7px;font-style:normal;margin-bottom:8px;white-space:nowrap}
+.phone i::before{content:"";width:24px;height:24px;border-radius:5px;flex:none;background:linear-gradient(135deg,var(--a),var(--b))}
+
+.split{display:grid;grid-template-columns:minmax(0,6fr) minmax(0,5fr);gap:clamp(36px,6vw,88px);align-items:center}
+.feats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:26px 32px;margin:36px 0 0;padding:0}
+dt{font-weight:700;font-size:18px}dd{margin:3px 0 0;color:var(--soft);font-size:16px}
+.card{background:var(--deep);color:#fff;border-radius:26px;padding:clamp(20px,3vw,32px);box-shadow:0 24px 50px #0b355640}
+.cover{aspect-ratio:1.5;border-radius:14px;overflow:hidden}.cover svg{display:block;width:100%;height:100%}
+.card h3{margin-top:20px;font-size:26px}
+.card>p{color:#b9d6e0}
+.meta{display:grid;grid-template-columns:auto 1fr;gap:9px 20px;margin-top:18px;padding-top:18px;border-top:1px solid #ffffff2e;font-size:16px}
+.meta span:nth-child(odd){color:#b9d6e0}.star{color:#ffb39e;letter-spacing:2px}
+
+.steps{list-style:none;margin:clamp(36px,5vw,60px) 0 0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(44px,5vw,68px) clamp(28px,4vw,56px)}
+.steps h3{margin:24px 0 6px}.steps p{color:var(--soft)}
+
+.track{list-style:none;margin:48px 0 0;padding:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:24px}
+.track li{border-top:4px solid var(--coral);padding-top:16px;color:var(--soft);font-size:16px}
+.track strong{display:block;color:var(--ink);font-size:18px;margin-bottom:4px;line-height:1.3}
+.note{margin-top:44px}
+
+.limits{columns:2;column-gap:56px;padding:0;margin:36px 0 0;list-style:none}
+.limits li{break-inside:avoid;padding-bottom:22px;color:var(--soft)}
+.limits strong{display:block;color:var(--ink)}
+
+.get{background:linear-gradient(170deg,#0f6b83,#0b3556);color:#fff}
+.get .lead,.get p{color:#d3e9ee}.get a:not(.btn){color:#fff}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(40px,6vw,80px);margin-top:44px}
+.two ol{padding-left:1.25em;margin:20px 0 0;color:#d3e9ee}.two li{margin-bottom:7px}
+.two .btn{margin-top:20px}
+.two h3{font-size:28px;margin-bottom:8px}
+.code{position:relative;margin-top:18px;background:#061d2d;border-radius:14px}
+pre{margin:0;padding:18px 84px 18px 18px;overflow-x:auto;font:14.5px/1.75 ui-monospace,SFMono-Regular,Menlo,monospace;color:#e4f4f5}
+pre span{color:#8fb4c1}
+#c1{white-space:pre-wrap;overflow-wrap:anywhere}
+.code button{position:absolute;right:8px;top:8px;min-height:44px;min-width:64px;border:0;border-radius:9px;background:#1c4257;color:#fff;font:600 14px system-ui;cursor:pointer}
+.code button:hover{background:#28556d}
+.hash{font-size:14px;margin-top:18px;overflow-wrap:anywhere}
+.open .btns .ghost{border-color:var(--link);color:var(--ink)}
+.lic{display:grid;gap:26px}.lic div{border-left:0;border-top:1px solid var(--line);padding-top:18px}
+.lic p{color:var(--soft);margin-top:4px}
+footer{padding:28px max(5vw,20px) 40px;border-top:1px solid var(--line);color:var(--soft);font-size:15px}
+footer .in{display:flex;flex-wrap:wrap;gap:8px 28px}footer p{margin-right:auto}
+
+@media(max-width:860px){
+.stage,.split,.two{grid-template-columns:minmax(0,1fr)}
+.track{grid-template-columns:minmax(0,1fr)}.track li{border-top:0;border-left:4px solid var(--coral);padding:0 0 0 18px}
+.shots{max-width:600px}}
+@media(max-width:600px){
+nav a:not(.brand):not(.keep){display:none}
+.steps,.feats{grid-template-columns:minmax(0,1fr)}.limits{columns:1}
+.btns .btn,.two .btn{width:100%}
+.shots{padding:0 0 34px 44px}.phone i::before{width:16px;height:16px}.phone i{gap:5px}.phone{width:29%;border-radius:20px;padding:5px}.phone>div{border-radius:15px;padding:22px 7px 0;font-size:9px}
+.win::before{width:8px;height:8px;box-shadow:13px 0 #febc2e,26px 0 #28c840}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<header class="hero band">
+<svg viewBox="260 180 440 660" aria-hidden="true"><ellipse cx="440" cy="712" rx="128" ry="92" transform="rotate(-20 440 712)"/><path d="M500 364h64v330h-64z"/><path d="M392 394h280L532 224z" stroke="#fff" stroke-width="36" stroke-linejoin="round"/></svg>
+<div class="in">
+<nav aria-label="Main">
+<a class="brand" href="#top"><img src="img/icon.png" alt="" width="42" height="42">TuneLift</a>
+<a href="#features">Features</a><a href="#how">How it works</a><a class="keep" href="#download">Download</a><a class="keep" href="https://github.com/sdunster/tunelift">GitHub</a>
+</nav>
+<div class="stage" id="top">
+<div>
+<h1>Get your music off your iPhone and onto your Mac</h1>
+<p>TuneLift copies the songs stored on your iPhone into the Music app, with your playlists, ratings and play counts. It’s free and open source.</p>
+<div class="btns">
+<a class="btn main" href="https://github.com/sdunster/tunelift/releases/download/v1.0/TuneLift.zip"><svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 2v9M5 7.5 9 11.500l4-4M2.500 16h13"/></svg>Download for Mac</a>
+<a class="btn ghost" href="#cli">Get the command line tool</a>
+</div>
+<p class="fine">Version 1.0, 44 MB. Apple silicon, macOS 14 or later. Notarised by Apple.</p>
+</div>
+<div class="shots">
+<div class="win"><picture><source srcset="img/copying-dark.webp" media="(prefers-color-scheme:dark)"><img src="img/copying-light.webp" width="1280" height="1176" alt="TuneLift copying from Alex’s iPhone, with 412 of 1,284 songs done"></picture></div>
+<div class="phone" aria-hidden="true"><div><b>Songs</b>
+<i style="--a:#ff9a76;--b:#d9486a">The Entertainer</i><i style="--a:#ffd27a;--b:#e8823a">Maple Leaf Rag</i><i style="--a:#7fe0d0;--b:#1f8fa0">Original Rags</i><i style="--a:#b7a4f0;--b:#5a5fc0">Palm Leaf Rag</i><i style="--a:#8fd3ff;--b:#2d6fc4">The Nonpareil</i><i style="--a:#f7b6c8;--b:#b84c86">Solace</i><i style="--a:#ffd27a;--b:#d9486a">Magnetic Rag</i></div></div>
+</div>
+</div>
+</div>
+</header>
+
+<main>
+<section class="band" id="features"><div class="in split">
+<div>
+<h2>Your songs arrive with their history</h2>
+<p class="lead">A plain file copy loses everything you’ve built up around your music. TuneLift reads the iPhone’s own music library, so the details come too.</p>
+<dl class="feats">
+<div><dt>Playlists and folders</dt><dd>Recreated in Music, with songs in the same order.</dd></div>
+<div><dt>Ratings and favourites</dt><dd>Each song keeps the rating and favourite you gave it.</dd></div>
+<div><dt>Play counts</dt><dd>Your most played songs are still your most played.</dd></div>
+<div><dt>Lyrics and artwork</dt><dd>Added to Music along with each song.</dd></div>
+<div><dt>No duplicates</dt><dd>Songs already in your library are left alone.</dd></div>
+<div><dt>Picks up where it stopped</dt><dd>Interrupted? Run it again and it carries on.</dd></div>
+</dl>
+</div>
+<div class="card" role="img" aria-label="Example song with its artwork, rating, play count, favourite, lyrics and playlists">
+<div class="cover"><svg viewBox="0 0 300 200" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="s" x2="0" y2="1"><stop stop-color="#ff7a59"/><stop offset="1" stop-color="#ffc58a"/></linearGradient></defs><path fill="url(#s)" d="M0 0h300v200H0z"/><circle cx="214" cy="84" r="40" fill="#fff0d2"/><path fill="#d9566a" d="M0 128Q70 84 140 122t160-10v88H0z"/><path fill="#12718a" d="M0 158q80-34 160-8t140-10v60H0z"/><path fill="#0b3f68" d="M0 182q90-22 170-6t130-8v32H0z"/></svg></div>
+<h3>The Entertainer</h3><p>Scott Joplin</p>
+<div class="meta"><span>Rating</span><span class="star">★★★★★</span><span>Plays</span><span>148</span><span>Favourite</span><span>Yes</span><span>Lyrics</span><span>Included</span><span>Playlists</span><span>Sunday piano, Ragtime</span></div>
+</div>
+</div></section>
+
+<section class="band tint" id="how"><div class="in">
+<h2>Four steps, and you see the plan first</h2>
+<p class="lead">Plug in your iPhone, unlock it, and tap Trust if it asks. The app takes you through the rest.</p>
+<ol class="steps" id="steps">
+<li><div class="win"><picture><source srcset="img/device-dark.webp" media="(prefers-color-scheme:dark)"><img loading="lazy" src="img/device-light.webp" width="1280" height="1176" alt="Choosing between two connected iPhones"></picture></div><h3>1. Choose</h3><p>Pick your iPhone and the Music library the songs should go into. That can be a new, empty one if you’d rather keep them separate.</p></li>
+<li><div class="win"><picture><source srcset="img/copied-dark.webp" media="(prefers-color-scheme:dark)"><img loading="lazy" src="img/copied-light.webp" width="1280" height="1176" alt="1,284 songs copied, with 9 playlists, and notes on songs that are only in iCloud or copy-protected"></picture></div><h3>2. Copy</h3><p>Songs are copied to a folder on your Mac. Music isn’t touched yet, and you can unplug the iPhone when it’s done.</p></li>
+<li><div class="win"><picture><source srcset="img/review-dark.webp" media="(prefers-color-scheme:dark)"><img loading="lazy" src="img/review-light.webp" width="1280" height="1176" alt="Summary of 1,271 songs to add, 8 playlists to create and 13 songs already there"></picture></div><h3>3. Review</h3><p>See what will be added, what’s already there and what will be skipped. Nothing changes in Music until you agree.</p></li>
+<li><div class="win"><picture><source srcset="img/done-dark.webp" media="(prefers-color-scheme:dark)"><img loading="lazy" src="img/done-light.webp" width="1280" height="1176" alt="All done: 1,271 songs and 8 playlists and folders are now in Music"></picture></div><h3>4. Add to Music</h3><p>TuneLift adds the songs, then checks what Music holds against your iPhone. If you change your mind, click Undo.</p></li>
+</ol>
+</div></section>
+
+<section class="band" id="safety"><div class="in">
+<h2>Careful with your library</h2>
+<p class="lead">Here’s what happens behind those four steps.</p>
+<ol class="track">
+<li><strong>The iPhone is only read</strong>Nothing on it is added, changed or deleted.</li>
+<li><strong>Files land on your Mac</strong>They’re kept in Music/TuneLift in your home folder, separate from your library.</li>
+<li><strong>Your library is backed up</strong>Music closes while its library database is copied, then reopens.</li>
+<li><strong>One song goes first</strong>It’s imported and checked before any of the others.</li>
+<li><strong>Every addition is logged</strong>Undo removes only what TuneLift added, and puts those files in the Trash.</li>
+</ol>
+</div></section>
+
+<section class="band tint" id="limits"><div class="in">
+<h2>What it can’t do</h2>
+<ul class="limits">
+<li><strong>Copy protected songs</strong>Apple Music downloads and old protected purchases are skipped.</li>
+<li><strong>Copy songs that are only in iCloud</strong>Download them to the iPhone first if you want them included.</li>
+<li><strong>Keep the “date added”</strong>Music sets it to today. Songs go in oldest first, so their order is kept.</li>
+<li><strong>Keep smart playlists smart</strong>They become ordinary playlists holding the songs they contain now.</li>
+<li><strong>Limit changes to one device when Sync Library is on</strong>Songs you add or remove will also change on your other devices.</li>
+<li><strong>Promise a perfect first release</strong>Version 1.0 has been tried on macOS 27 with iOS 27 and a small library. Please <a href="https://github.com/sdunster/tunelift/issues">report problems</a>.</li>
+</ul>
+</div></section>
+
+<section class="band get" id="download"><div class="in">
+<h2>Download TuneLift for free</h2>
+<p class="lead">Choose the app for a guided window, or the command line tool for your terminal. Both do the same job.</p>
+<div class="two">
+<div>
+<h3>Mac app</h3>
+<p>Needs a Mac with Apple silicon and macOS 14 or later.</p>
+<a class="btn main" href="https://github.com/sdunster/tunelift/releases/download/v1.0/TuneLift.zip">Download TuneLift.zip</a>
+<ol><li>Unzip it and drag TuneLift to Applications.</li><li>Plug in your iPhone and unlock it.</li><li>Open TuneLift and follow the steps.</li><li>When macOS asks if it can control Music, click Allow.</li></ol>
+<p class="hash">SHA-256: 33f412ef6fc2e58e6d84b9c766ee5ee27ed830bf70e13c8d0aa3db147d40c548</p>
+<p class="hash"><a href="https://github.com/sdunster/tunelift/releases">All releases and notes</a></p>
+</div>
+<div id="cli">
+<h3>Command line tool</h3>
+<p>Needs macOS 14 or later, Git and <a href="https://docs.astral.sh/uv/getting-started/installation/">uv</a>. Install it with:</p>
+<div class="code"><pre id="c1">uv tool install git+https://github.com/sdunster/tunelift@v1.0</pre><button type="button" data-c="c1">Copy</button></div>
+<p style="margin-top:22px">Then run these in order:</p>
+<div class="code"><pre id="c2">tunelift doctor            <span># check the connection</span>
+tunelift scan              <span># see what’s on the iPhone</span>
+tunelift pull              <span># copy it to this Mac</span>
+tunelift import --dry-run  <span># preview the import</span>
+tunelift import            <span># add it to Music</span></pre></div>
+<p class="hash" style="font-size:16px"><code>tunelift undo</code> takes the last import back out. Prefer to read it first? <a href="https://github.com/sdunster/tunelift/archive/refs/tags/v1.0.zip">Download the source</a>.</p>
+</div>
+</div>
+</div></section>
+
+<section class="band open" id="contribute"><div class="in split">
+<div>
+<h2>Free, open source, and open to contributions</h2>
+<p class="lead">Bug reports, ideas and pull requests are all welcome. Trying it with a different iPhone, a different macOS version or a bigger library is a real help too.</p>
+<div class="btns"><a class="btn main" href="https://github.com/sdunster/tunelift">View the code on GitHub</a><a class="btn ghost" href="https://github.com/sdunster/tunelift/issues/new">Report a problem or idea</a></div>
+</div>
+<div class="lic">
+<div><h3>Source code: MIT</h3><p>Use it, change it and share it. <a href="https://github.com/sdunster/tunelift/blob/main/LICENSE">Read the licence</a>.</p></div>
+<div><h3>Built app: GPL-3.0</h3><p>The download bundles GPL libraries, pymobiledevice3 and mutagen, so the app as a whole is under GPL-3.0. Its source and licences are inside, under Help.</p></div>
+<div><h3>Made with Swift and Python</h3><p>A SwiftUI app around a Python tool. The tests use a stand-in iPhone and Music app, so they never touch yours.</p></div>
+</div>
+</div></section>
+</main>
+<footer><div class="in"><p>TuneLift is an independent project, not affiliated with Apple. Screenshots show sample data.</p><a href="https://github.com/sdunster/tunelift">GitHub</a><a href="https://github.com/sdunster/tunelift/releases">Releases</a><a href="https://github.com/sdunster/tunelift/issues">Issues</a></div></footer>
+<script>
+for (const b of document.querySelectorAll('[data-c]')) b.onclick = async () => {
+  try { await navigator.clipboard.writeText(document.getElementById(b.dataset.c).textContent); b.textContent = 'Copied' }
+  catch { b.textContent = 'Failed' }
+  setTimeout(() => b.textContent = 'Copy', 1800)
+}
+</script>
+</body></html>
